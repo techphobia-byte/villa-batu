@@ -1,6 +1,7 @@
 import { HeaderTools } from "./header-tools";
 import { Logo } from "./logo";
 import { AccountMenu } from "./account-menu";
+import { SiteNotificationBell } from "./site-notification-bell";
 
 export function SiteHeader() {
   return (
@@ -9,6 +10,7 @@ export function SiteHeader() {
         <Logo className="shrink-0" collapse />
         <nav className="flex min-w-0 flex-1 items-center justify-end gap-2 text-sm font-semibold sm:gap-4" aria-label="Menu atas">
           <HeaderTools />
+          <SiteNotificationBell />
           <AccountMenu />
         </nav>
       </div>

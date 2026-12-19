@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
+import { sendVillaApprovedEmail } from "@/lib/email";
 import { normalizeWa } from "@/lib/wa";
 
 type Db = Awaited<ReturnType<typeof requireAdmin>>["supabase"];
@@ -57,14 +58,29 @@ export async function saveChecklist(villaId: string, form: FormData) {
 
 /** Semua syarat dicek di database (approve_villa): checklist, foto, WA, titik peta, rekening, duplikat, paket. */
 export async function approveVilla(villaId: string, form: FormData) {
-  const { supabase } = await requireAdmin();
+  const { supabase, user } = await requireAdmin();
+  const { data: villa } = await supabase
+    .from("villas")
+    .select("name, profiles!villas_owner_id_fkey(email, full_name)")
+    .eq("id", villaId)
+    .maybeSingle();
   const { data, error } = await supabase.rpc("approve_villa", {
     p_villa: villaId,
     p_package: str(form.get("package_id")),
     p_distinct: form.get("distinct") === "on",
   });
   if (error) back("/admin/acc", "Belum bisa di-ACC: " + error.message);
-  back("/admin/acc", data === "live" ? "Villa di-ACC dan tayang." : "Villa di-ACC, tapi langganan owner sudah habis. Villa tampil setelah langganan diperpanjang.");
+  const owner = villa?.profiles as unknown as { email: string | null; full_name: string | null } | null;
+  const email = await sendVillaApprovedEmail({
+    to: owner?.email ?? null,
+    ownerName: owner?.full_name ?? null,
+    villaName: villa?.name ?? "Villa kamu",
+    isLive: data === "live",
+  });
+  if (email.sent) await log(supabase, user.id, "email_acc_villa", "villas", villaId);
+  const base = data === "live" ? "Villa di-ACC dan tayang." : "Villa di-ACC, tapi langganan owner sudah habis. Villa tampil setelah langganan diperpanjang.";
+  const suffix = !email.configured ? " Notifikasi aplikasi sudah dibuat; email akan aktif setelah SMTP Gmail dikonfigurasi." : email.sent ? " Email owner terkirim." : " Notifikasi aplikasi sudah dibuat, tetapi email gagal dikirim.";
+  back("/admin/acc", base + suffix);
 }
 
 /** Data yang dicocokkan admin saat verifikasi: nama rekening dan NIB. */
@@ -229,6 +245,19 @@ export async function savePackage(id: string | null, form: FormData) {
   const { error } = id ? await supabase.from("packages").update(row).eq("id", id) : await supabase.from("packages").insert(row);
   if (!error) await log(supabase, user.id, id ? "ubah_paket" : "buat_paket", "packages", id ?? row.name!, null, row);
   back("/admin/paket", error ? "Gagal menyimpan paket." : "Paket tersimpan.");
+}
+
+/** Hapus paket yang belum pernah dipakai. Paket berlangganan lama cukup diarsipkan agar riwayat owner tetap utuh. */
+export async function deletePackage(id: string) {
+  const { supabase, user } = await requireAdmin();
+  const { count, error: countError } = await supabase.from("subscriptions").select("id", { count: "exact", head: true }).eq("package_id", id);
+  if (countError) back("/admin/paket", "Gagal memeriksa penggunaan paket.");
+  const used = (count ?? 0) > 0;
+  const { error } = used
+    ? await supabase.from("packages").update({ is_active: false }).eq("id", id)
+    : await supabase.from("packages").delete().eq("id", id);
+  if (!error) await log(supabase, user.id, used ? "arsipkan_paket" : "hapus_paket", "packages", id);
+  back("/admin/paket", error ? "Gagal menghapus paket." : used ? "Paket diarsipkan karena masih dipakai oleh riwayat langganan." : "Paket dihapus.");
 }
 
 // ------------------------------------------------------ Langganan (FR-12)

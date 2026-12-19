@@ -63,19 +63,27 @@ const clean = (s: string) =>
     .replace(/^[-.,\s]+|[-.,\s]+$/g, "")
     .toUpperCase();
 
+const formatDate = (value: string) => {
+  const digits = toDigits(value);
+  if (digits.length < 8) return "";
+  const date = digits.slice(-8);
+  return `${date.slice(0, 2)}-${date.slice(2, 4)}-${date.slice(4)}`;
+};
+
 // Label kolom KTP, toleran terhadap salah baca OCR.
 const LABELS: [keyof KtpData | "ttl" | "jk" | "berlaku", RegExp][] = [
-  ["nik", /^N[I1l|!]K\b/i],
+  ["nik", /^N\s*[I1l|!]\s*K\b/i],
   ["nama", /^N[a@]m[a@]\b/i],
-  ["ttl", /^(Tempat|Tgl|Tmpt|Tempat\s*\/?\s*Tgl)/i],
-  ["jk", /^(Jenis|Jen1s|Kelamin)/i],
-  ["alamat", /^A[l1I]amat/i],
+  ["ttl", /^(?:Tempat\s*(?:\/?\s*(?:Tgl|Tanggal))?\s*Lahir|Tmpt\s*(?:\/?\s*Tgl)?\s*Lahir|Tgl\s*Lahir)/i],
+  ["jk", /^(?:Jenis|Jen[1i]s)\s*(?:Kelamin)?|^Kelamin/i],
+  ["gol_darah", /^(?:Gol\.?\s*)?Darah\b|^Gol\.?\s*Darah/i],
+  ["alamat", /^A[l1I]amat\b/i],
   ["rt_rw", /^R[T7]\s*[\/|l1I]?\s*R[WVv]/i],
-  ["kel_desa", /^(Ke[l1I]\s*[\/|l1I]?\s*Desa|Kel\b|Desa\b)/i],
-  ["kecamatan", /^Kec[a@]?mat[a@]n|^Kec\b/i],
-  ["agama", /^Ag[a@]m[a@]/i],
-  ["status_perkawinan", /^(Status|Perkawinan)/i],
-  ["pekerjaan", /^Peker[jy]a[a@]n/i],
+  ["kel_desa", /^(?:Ke[l1I]\s*[\/|l1I]?\s*Desa|Kel\.?\s*Desa|Kel\b|Desa\b)/i],
+  ["kecamatan", /^(?:Kec[a@]?mat[a@]n|Kec\b)/i],
+  ["agama", /^Ag[a@]m[a@]\b/i],
+  ["status_perkawinan", /^(?:Status\s*)?(?:Perkawinan|Kawin)\b/i],
+  ["pekerjaan", /^Peker[jy]a[a@]n\b/i],
   ["kewarganegaraan", /^Kewarga/i],
   ["berlaku", /^Ber[l1I]aku/i],
 ];
@@ -84,7 +92,7 @@ const LABELS: [keyof KtpData | "ttl" | "jk" | "berlaku", RegExp][] = [
 function valueOf(line: string, re: RegExp) {
   const colon = line.search(/[:;=]/);
   if (colon >= 0 && colon < 30) return line.slice(colon + 1);
-  return line.replace(re, "").replace(/^[^A-Za-z0-9]*(Lahir|Kelamin|Desa|RW|Perkawinan)?/i, "");
+  return line.replace(re, "").replace(/^[^A-Za-z0-9]*(Lahir|Kelamin|Darah|Desa|RW|Perkawinan)?/i, "");
 }
 
 const pick = (v: string, list: string[]) => list.find((x) => v.replace(/\s/g, "").includes(x.replace(/\s/g, ""))) ?? "";
@@ -93,7 +101,66 @@ const pick = (v: string, list: string[]) => list.find((x) => v.replace(/\s/g, ""
 export function parseKtp(text: string): KtpData {
   const out: KtpData = { ...EMPTY_KTP };
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 1);
-  let last: string | null = null;
+  let last: keyof KtpData | "ttl" | "jk" | "berlaku" | null = null;
+
+  const assign = (key: keyof KtpData | "ttl" | "jk" | "berlaku", raw: string) => {
+    switch (key) {
+      case "nik": {
+        const digits = toDigits(raw);
+        if (digits.length >= 16) out.nik = digits.slice(0, 16);
+        else if (digits.length > out.nik.length) out.nik = digits;
+        break;
+      }
+      case "ttl": {
+        const dateMatch = raw.match(/\d{1,2}\s*[-/. ]\s*\d{1,2}\s*[-/. ]\s*\d{2,4}/);
+        const date = formatDate(dateMatch?.[0] ?? raw);
+        const place = dateMatch ? raw.slice(0, dateMatch.index) : raw.replace(/[\d\s-]+$/, "");
+        if (place) out.tempat_lahir = clean(place.replace(/[,:/]+$/, ""));
+        if (date) out.tanggal_lahir = date;
+        break;
+      }
+      case "jk": {
+        const value = raw.toUpperCase();
+        if (/LAK[Il1]/.test(value)) out.jenis_kelamin = "LAKI-LAKI";
+        else if (/PEREM|EREMPUAN/.test(value)) out.jenis_kelamin = "PEREMPUAN";
+        const blood = value.match(/(?:GOL\.?\s*)?DARAH\s*[:;]?\s*(AB|A|B|O)\b/);
+        if (blood) out.gol_darah = blood[1];
+        break;
+      }
+      case "gol_darah": {
+        const blood = raw.toUpperCase().match(/\b(AB|A|B|O)\b/);
+        if (blood) out.gol_darah = blood[1];
+        break;
+      }
+      case "rt_rw": {
+        const digits = toDigits(raw);
+        if (digits.length >= 6) out.rt_rw = `${digits.slice(0, 3)}/${digits.slice(3, 6)}`;
+        else if (digits.length) out.rt_rw = digits;
+        break;
+      }
+      case "agama":
+        out.agama = pick(raw.toUpperCase(), ["ISLAM", "KRISTEN", "KATOLIK", "HINDU", "BUDDHA", "BUDHA", "KONGHUCU"]) || clean(raw);
+        break;
+      case "status_perkawinan": {
+        const value = raw.toUpperCase();
+        out.status_perkawinan = /BELUM/.test(value) ? "BELUM KAWIN" : /CERAI\s*H/.test(value) ? "CERAI HIDUP" : /CERAI\s*M/.test(value) ? "CERAI MATI" : /KAWIN/.test(value) ? "KAWIN" : clean(raw);
+        break;
+      }
+      case "kewarganegaraan":
+        out.kewarganegaraan = /WN[I1l]/i.test(raw) ? "WNI" : clean(raw);
+        break;
+      case "berlaku":
+        break;
+      default:
+        out[key] = clean(raw);
+    }
+  };
+
+  const hasValue = (key: keyof KtpData | "ttl" | "jk" | "berlaku") => {
+    if (key === "ttl") return Boolean(out.tempat_lahir || out.tanggal_lahir);
+    if (key === "jk") return Boolean(out.jenis_kelamin);
+    return key === "berlaku" || Boolean(out[key]);
+  };
 
   for (const line of lines) {
     const up = line.toUpperCase();
@@ -109,59 +176,16 @@ export function parseKtp(text: string): KtpData {
     }
     const hit = LABELS.find(([, re]) => re.test(line));
     if (!hit) {
-      // Alamat panjang biasanya turun ke baris berikutnya.
+      // Beberapa hasil OCR menaruh nilai tepat di baris setelah label. Alamat juga
+      // lazim terdiri dari dua baris pada KTP.
       if (last === "alamat" && !/\d{3}\s*\/\s*\d{3}/.test(line)) out.alamat = clean(`${out.alamat} ${line}`);
+      else if (last && last !== "berlaku" && !hasValue(last)) assign(last, line);
       continue;
     }
     const [key, re] = hit;
     const raw = valueOf(line, re);
     last = key;
-    switch (key) {
-      case "nik": {
-        const d = toDigits(raw);
-        if (d.length >= 16) out.nik = d.slice(0, 16);
-        else if (d.length > out.nik.length) out.nik = d;
-        break;
-      }
-      case "ttl": {
-        const [place, ...rest] = raw.split(",");
-        const date = toDigits(rest.join(",") || raw);
-        out.tempat_lahir = clean(rest.length ? place : place.replace(/[\d\s-]+$/, ""));
-        if (date.length >= 8) {
-          const s = date.slice(-8);
-          out.tanggal_lahir = `${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`;
-        }
-        break;
-      }
-      case "jk": {
-        const v = raw.toUpperCase();
-        out.jenis_kelamin = /LAK|LAKI/.test(v) ? "LAKI-LAKI" : /PEREM|EREMPUAN/.test(v) ? "PEREMPUAN" : "";
-        const g = v.match(/DARAH\s*[:;]?\s*(AB|A|B|O)\b/);
-        if (g) out.gol_darah = g[1];
-        break;
-      }
-      case "rt_rw": {
-        const d = toDigits(raw);
-        if (d.length >= 6) out.rt_rw = `${d.slice(0, 3)}/${d.slice(3, 6)}`;
-        else if (d.length) out.rt_rw = d;
-        break;
-      }
-      case "agama":
-        out.agama = pick(raw.toUpperCase(), ["ISLAM", "KRISTEN", "KATOLIK", "HINDU", "BUDDHA", "BUDHA", "KONGHUCU"]) || clean(raw);
-        break;
-      case "status_perkawinan": {
-        const v = raw.toUpperCase();
-        out.status_perkawinan = /BELUM/.test(v) ? "BELUM KAWIN" : /CERAI\s*H/.test(v) ? "CERAI HIDUP" : /CERAI\s*M/.test(v) ? "CERAI MATI" : /KAWIN/.test(v) ? "KAWIN" : clean(raw);
-        break;
-      }
-      case "kewarganegaraan":
-        out.kewarganegaraan = /WN[I1l]/i.test(raw) ? "WNI" : clean(raw);
-        break;
-      case "berlaku":
-        break;
-      default:
-        out[key] = clean(raw);
-    }
+    assign(key, raw);
   }
 
   // Cadangan: NIK adalah satu-satunya deret 16 angka di KTP.
@@ -170,6 +194,12 @@ export function parseKtp(text: string): KtpData {
     if (m) out.nik = m[0];
   }
   return out;
+}
+
+/** Nilai kelengkapan hasil OCR untuk memilih hasil pembacaan gambar yang paling baik. */
+export function ktpReadScore(data: KtpData) {
+  const filled = KTP_FIELDS.filter((field) => Boolean(data[field.key])).length;
+  return filled + (data.nik.length === 16 ? 12 : 0) + (data.nama.length >= 3 ? 3 : 0) + (data.tanggal_lahir ? 2 : 0);
 }
 
 /** Rapikan isian sebelum dikirim ke server (panjang dibatasi). */

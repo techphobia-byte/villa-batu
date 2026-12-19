@@ -1,7 +1,7 @@
 import { DashShell, type NavItem } from "@/components/dash-shell";
 import { requireUser } from "@/lib/auth";
 
-export const metadata = { title: { default: "Dashboard owner", template: "%s · Owner" }, robots: { index: false } };
+export const metadata = { title: { default: "Dashboard admin villa", template: "%s · Admin Villa" }, robots: { index: false } };
 
 export default async function OwnerLayout({ children }: LayoutProps<"/owner">) {
   const { supabase, profile } = await requireUser("/owner");
@@ -17,7 +17,7 @@ export default async function OwnerLayout({ children }: LayoutProps<"/owner">) {
   nav.push({ href: "/akun", label: "Akun" }, { href: "/", label: "Lihat situs" });
   if (profile.role === "admin") nav.push({ href: "/admin", label: "Panel admin" });
   return (
-    <DashShell nav={nav} title="Dashboard owner" userLabel={profile.full_name ?? profile.email ?? ""} userId={profile.id}>
+    <DashShell nav={nav} title="Admin villa" userLabel={profile.full_name ?? profile.email ?? ""} userId={profile.id}>
       {children}
     </DashShell>
   );

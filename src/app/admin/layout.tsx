@@ -3,7 +3,7 @@ import { purgeOldIdentityDocs } from "@/lib/purge-docs";
 import { DashShell } from "@/components/dash-shell";
 import { requireAdmin } from "@/lib/auth";
 
-export const metadata = { title: { default: "Panel admin", template: "%s · Admin" }, robots: { index: false } };
+export const metadata = { title: { default: "Panel CEO", template: "%s · CEO" }, robots: { index: false } };
 
 const NAV = [
   { href: "/admin", label: "Dashboard" },
@@ -32,7 +32,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   // KTP & selfie dihapus 30 hari setelah ACC; jalan setelah halaman terkirim.
   after(() => purgeOldIdentityDocs(supabase));
   return (
-    <DashShell nav={NAV.map((n) => ({ ...n, count: counts[n.href] }))} title="Admin" userId={profile.id} userLabel={profile.full_name ?? profile.email ?? ""}>
+    <DashShell nav={NAV.map((n) => ({ ...n, count: counts[n.href] }))} title="CEO" userId={profile.id} userLabel={profile.full_name ?? profile.email ?? ""}>
       {children}
     </DashShell>
   );

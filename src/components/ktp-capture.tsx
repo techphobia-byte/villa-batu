@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Check, ImageUp, Loader2, RotateCcw, ScanLine, X } from "lucide-react";
 import { cn } from "@/lib/format";
-import { KTP_FIELDS, parseKtp, type KtpData } from "@/lib/ktp";
+import { KTP_FIELDS, ktpReadScore, parseKtp, type KtpData } from "@/lib/ktp";
 
 const RATIO = 85.6 / 54; // ukuran kartu KTP
 
-/** Siapkan gambar untuk OCR: abu-abu, kontras tinggi, area pas foto dikosongkan. */
-function prepare(src: HTMLCanvasElement) {
-  const w = 1600;
+/** Siapkan gambar KTP. Mode abu-abu menjaga tulisan redup, sedangkan mode biner menjadi cadangan. */
+function prepare(src: HTMLCanvasElement, mode: "enhanced" | "threshold") {
+  const w = 2200;
   const h = Math.round((w * src.height) / src.width);
   const c = document.createElement("canvas");
   c.width = w;
@@ -18,49 +18,83 @@ function prepare(src: HTMLCanvasElement) {
   ctx.drawImage(src, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
   const px = img.data;
-  const hist = new Array(256).fill(0);
+  const luminance = new Uint8Array(w * h);
+  const hist = new Array<number>(256).fill(0);
   for (let i = 0; i < px.length; i += 4) {
-    const g = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
-    px[i] = g;
-    hist[g]++;
+    const gray = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]);
+    luminance[i / 4] = gray;
+    hist[gray]++;
   }
-  // Ambang otomatis (Otsu) supaya tulisan hitam terpisah dari latar biru KTP.
+
+  // Rentangkan kontras berdasarkan 2% pixel paling gelap/terang agar tulisan tipis
+  // tetap terbaca tanpa menghilangkan detail seperti pada ambang biner langsung.
   const total = w * h;
-  let sum = 0;
-  for (let t = 0; t < 256; t++) sum += t * hist[t];
-  let sumB = 0, wB = 0, best = 0, thr = 128;
+  let seen = 0, low = 0, high = 255, foundLow = false;
   for (let t = 0; t < 256; t++) {
-    wB += hist[t];
-    if (!wB) continue;
-    const wF = total - wB;
-    if (!wF) break;
-    sumB += t * hist[t];
-    const mB = sumB / wB, mF = (sum - sumB) / wF;
-    const between = wB * wF * (mB - mF) ** 2;
-    if (between > best) { best = between; thr = t; }
+    seen += hist[t];
+    if (!foundLow && seen >= total * 0.02) { low = t; foundLow = true; }
+    if (seen >= total * 0.98) { high = t; break; }
   }
+  if (high - low < 35) { low = 0; high = 255; }
+
+  const normalizedHist = new Array<number>(256).fill(0);
   for (let i = 0; i < px.length; i += 4) {
-    const v = px[i] > thr ? 255 : 0;
+    const v = Math.max(0, Math.min(255, Math.round(((luminance[i / 4] - low) * 255) / (high - low))));
     px[i] = px[i + 1] = px[i + 2] = v;
+    normalizedHist[v]++;
+  }
+
+  if (mode === "threshold") {
+    // Ambang otomatis (Otsu) sebagai upaya kedua untuk KTP dengan latar atau pantulan berat.
+    let sum = 0, sumB = 0, weightB = 0, best = 0, threshold = 128;
+    for (let t = 0; t < 256; t++) sum += t * normalizedHist[t];
+    for (let t = 0; t < 256; t++) {
+      weightB += normalizedHist[t];
+      if (!weightB) continue;
+      const weightF = total - weightB;
+      if (!weightF) break;
+      sumB += t * normalizedHist[t];
+      const meanB = sumB / weightB, meanF = (sum - sumB) / weightF;
+      const between = weightB * weightF * (meanB - meanF) ** 2;
+      if (between > best) { best = between; threshold = t; }
+    }
+    for (let i = 0; i < px.length; i += 4) {
+      const v = px[i] > threshold ? 255 : 0;
+      px[i] = px[i + 1] = px[i + 2] = v;
+    }
   }
   ctx.putImageData(img, 0, 0);
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(Math.round(w * 0.7), Math.round(h * 0.22), w, h);
   return c;
 }
 
 async function readKtp(canvas: HTMLCanvasElement, onProgress: (p: number) => void): Promise<KtpData> {
   const { createWorker } = await import("tesseract.js");
+  let pass = 0;
   const worker = await createWorker("ind", 1, {
     logger: (m) => {
-      if (m.status === "recognizing text") onProgress(0.3 + m.progress * 0.7);
-      else if (m.status?.startsWith("loading")) onProgress(Math.min(0.3, m.progress * 0.3));
+      if (m.status === "recognizing text") onProgress(0.2 + pass * 0.4 + m.progress * 0.4);
+      else if (m.status?.startsWith("loading")) onProgress(Math.min(0.2, m.progress * 0.2));
     },
   });
   try {
-    await worker.setParameters({ preserve_interword_spaces: "1" });
-    const { data } = await worker.recognize(prepare(canvas));
-    return parseKtp(data.text);
+    await worker.setParameters({ preserve_interword_spaces: "1", user_defined_dpi: "300" });
+    const candidates: KtpData[] = [];
+    for (const mode of ["enhanced", "threshold"] as const) {
+      const { data } = await worker.recognize(prepare(canvas, mode));
+      candidates.push(parseKtp(data.text));
+      pass++;
+    }
+    const ranked = candidates.sort((a, b) => ktpReadScore(b) - ktpReadScore(a));
+    const best = { ...ranked[0] };
+    // Kedua mode sering saling melengkapi. Hanya isi data yang kosong agar hasil
+    // terbaik tidak ditimpa oleh pembacaan cadangan yang lebih buruk.
+    for (const candidate of ranked.slice(1)) {
+      for (const field of KTP_FIELDS) {
+        if (!best[field.key] && candidate[field.key]) best[field.key] = candidate[field.key];
+      }
+    }
+    onProgress(1);
+    return best;
   } finally {
     await worker.terminate();
   }

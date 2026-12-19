@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { BadgeCheck, ChevronRight, HandCoins, MessageCircle, ShieldCheck } from "lucide-react";
+import { BadgeCheck, ChevronRight, HandCoins, MessageCircle } from "lucide-react";
 import { SearchBar } from "@/components/search-bar";
 import { VillaRail } from "@/components/villa-card";
 import { AreaMapLazy } from "@/components/home/area-map-lazy";
+import { HeroCarousel } from "@/components/home/hero-carousel";
 import { listVillas, villaIdsWithFacility } from "@/lib/villas";
 import { CITY_CENTER_DESC, inCityCenter, kmToCenter } from "@/lib/city-center";
 import { toMapVillas } from "@/lib/map-villas";
@@ -39,18 +40,11 @@ export default async function HomePage() {
 
   return (
     <>
-      <section className="bg-gradient-to-b from-brand-50 to-white">
-        <div className="mx-auto max-w-7xl px-4 pb-8 pt-6 sm:px-6 md:pb-14 md:pt-16">
-          <p className="mb-3 hidden items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand-700 shadow-sm sm:inline-flex">
-            <ShieldCheck className="h-4 w-4" aria-hidden /> Khusus villa Kota Batu · tanpa agen
-          </p>
-          <h1 className="max-w-3xl text-2xl font-extrabold leading-tight tracking-tight text-ink sm:text-4xl md:text-6xl">
-            Villa sejuk di Batu, <span className="text-brand-600">langsung dari owner.</span>
-          </h1>
-          <p className="mt-2 hidden max-w-2xl text-lg text-muted sm:block md:mt-4">
-            Cari villa untuk keluarga atau rombongan, cek tanggal kosong, lalu chat owner lewat WhatsApp. Tanpa komisi, tanpa perantara.
-          </p>
-          <div className="mt-5 md:mt-8">
+      <HeroCarousel />
+
+      <section id="cari-villa" className="relative z-20 -mt-1 bg-white pb-2">
+        <div className="mx-auto max-w-7xl px-4 pt-1 sm:px-6">
+          <div className="-mt-1 md:-mt-6">
             <Suspense>
               <SearchBar />
             </Suspense>

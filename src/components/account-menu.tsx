@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Heart, LayoutDashboard, LogOut, Menu, Shield, UserRound } from "lucide-react";
+import { Bell, Heart, LayoutDashboard, LogOut, Menu, Shield, UserRound } from "lucide-react";
 import { useViewer } from "./auth-provider";
 
 export function AccountMenu() {
@@ -48,15 +48,16 @@ export function AccountMenu() {
         <div className="absolute right-0 top-12 w-60 overflow-hidden rounded-2xl border border-line bg-white py-2 text-sm font-medium shadow-float">
           <p className="truncate px-4 pb-2 text-xs text-muted">{viewer.email}</p>
           <Link href="/favorit" className={item} onClick={() => setOpen(false)}><Heart className="h-4 w-4" /> Favorit</Link>
+          <Link href="/notifikasi" className={item} onClick={() => setOpen(false)}><Bell className="h-4 w-4" /> Notifikasi</Link>
           {viewer.role !== "admin" && (
             <Link href="/owner" className={item} onClick={() => setOpen(false)}>
               <LayoutDashboard className="h-4 w-4" />
-              {viewer.role === "user" ? "Villa saya" : "Dashboard owner"}
+              {viewer.role === "user" ? "Villa saya" : "Dashboard admin villa"}
             </Link>
           )}
           <Link href="/akun" className={item} onClick={() => setOpen(false)}><UserRound className="h-4 w-4" /> Akun saya</Link>
           {viewer.role === "admin" && (
-            <Link href="/admin" className={item} onClick={() => setOpen(false)}><Shield className="h-4 w-4" /> Dashboard admin</Link>
+            <Link href="/admin" className={item} onClick={() => setOpen(false)}><Shield className="h-4 w-4" /> Panel CEO</Link>
           )}
           <form action="/auth/keluar" method="post" className="border-t border-line">
             <button className={`${item} w-full`}><LogOut className="h-4 w-4" /> Keluar</button>

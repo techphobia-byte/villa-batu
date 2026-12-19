@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -119,6 +120,7 @@ export function NotificationBell({ userId }: { userId: string }) {
               </li>
             ))}
           </ul>
+          {items.length > 0 && <Link href="/notifikasi" onClick={() => setOpen(false)} className="block border-t border-line px-4 py-3 text-center text-sm font-semibold text-brand-700 hover:bg-surface">Lihat semua notifikasi</Link>}
         </div>
       )}
     </div>
